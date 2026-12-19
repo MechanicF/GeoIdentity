@@ -4,6 +4,11 @@
     class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4"
   >
     <div
+      ref="modalRef"
+      role="dialog"
+      aria-modal="true"
+      tabindex="-1"
+      @keydown.esc="$emit('close')"
       class="relative bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-5xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
     >
       <!-- Modal Header -->
@@ -238,10 +243,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { ref, watch, nextTick } from 'vue';
 import { Layers, X, Download, Code2, RefreshCw } from 'lucide-vue-next';
 import type { CountryCode, GeneratedIdentity, FilterOptions, AddressMode } from '../types/identity';
 import { generateIdentity } from '../services/identityGenerator';
+import { AddressGenerationError } from '../data/addresses/index';
 import { exportToCSV, exportToJSON } from '../services/exportService';
 import { formatTaxRate } from '../services/taxRateDisplay';
 import { useI18n } from '../i18n';
@@ -269,41 +275,59 @@ const selectedMode = ref<AddressMode>(props.filters.addressMode || 'residential'
 const batchList = ref<GeneratedIdentity[]>([]);
 const batchError = ref('');
 
-function generateBatch() {
+const modalRef = ref<HTMLElement | null>(null);
+let batchGenerationId = 0;
+
+async function generateBatch() {
+  const currentId = ++batchGenerationId;
   const result: GeneratedIdentity[] = [];
   const stateToUse = props.selectedState || props.filters.state || undefined;
+  batchError.value = '';
   try {
-    for (let i = 0; i < selectedCount.value; i++) {
+    const count = selectedCount.value;
+    for (let i = 0; i < count; i++) {
       result.push(generateIdentity(props.countryCode, {
         ...props.filters,
         state: stateToUse,
         addressMode: selectedMode.value
       }));
+      // Yield to the main thread every 5 items; a newer run supersedes us.
+      if ((i + 1) % 5 === 0 && i + 1 < count) {
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        if (currentId !== batchGenerationId) return;
+      }
     }
-    batchError.value = '';
   } catch (error) {
-    if (!(error instanceof Error)) throw error;
-    if (error.message.startsWith('No sourced address')) batchError.value = t('addressMode.noSourcedAddress');
-    else if (error.message.startsWith('No matching address')) batchError.value = t('addressMode.noMatchingAddress');
-    else throw error;
-    result.length = 0;
+    if (currentId !== batchGenerationId) return;
+    if (error instanceof AddressGenerationError && error.code === 'NO_SOURCED_ADDRESS') {
+      batchError.value = t('addressMode.noSourcedAddress');
+    } else if (error instanceof AddressGenerationError && error.code === 'NO_MATCHING_ADDRESS') {
+      batchError.value = t('addressMode.noMatchingAddress');
+    } else {
+      batchError.value = error instanceof Error ? error.message : String(error);
+    }
+    batchList.value = [];
+    return;
   }
+  if (currentId !== batchGenerationId) return;
   batchList.value = result;
 }
 
 watch(
   () => props.isOpen,
-  (open) => {
+  async (open) => {
     if (open) {
       if (props.filters.addressMode) {
         selectedMode.value = props.filters.addressMode;
       }
-      generateBatch();
+      await nextTick();
+      modalRef.value?.focus();
+      await generateBatch();
     }
   }
 );
 
-watch([selectedCount, selectedMode, () => props.countryCode, () => props.selectedState], () => {
+watch([selectedCount, selectedMode, () => props.countryCode, () => props.selectedState], async () => {
   if (props.isOpen) {
     generateBatch();
   }

@@ -18,11 +18,21 @@ export function isSourcedName(source: string | undefined): source is AddressSour
 export function getAddressSourceUrl(address: SourceAddressFields | undefined | null): string | undefined {
   if (!address?.source) return undefined;
   if (address.source === 'OpenStreetMap') {
-    return address.sourceId ? `https://www.openstreetmap.org/${address.sourceId}` : undefined;
+    const sid = address.sourceId;
+    if (sid && /^(node|way|relation)\/\d+$/.test(String(sid))) {
+      return `https://www.openstreetmap.org/${sid}`;
+    }
+    return undefined;
   }
   if (address.source === 'OvertureMaps') {
-    if (address.sourceUrl) return address.sourceUrl;
-    if (address.sourceRelease) {
+    if (address.sourceUrl) {
+      try {
+        const u = new URL(address.sourceUrl);
+        if (u.protocol === 'https:') return address.sourceUrl;
+      } catch {}
+      return undefined;
+    }
+    if (address.sourceRelease && /^[A-Za-z0-9._-]+$/.test(address.sourceRelease)) {
       return `https://stac.overturemaps.org/${address.sourceRelease}/addresses/address/collection.json`;
     }
     return OVERTURE_ATTRIBUTION_URL;

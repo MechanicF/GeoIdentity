@@ -2,6 +2,11 @@ import topojson from 'topojson-client';
 import * as d3 from 'd3-geo';
 import world from 'world-atlas/countries-110m.json' with { type: 'json' };
 import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const nonAntarcticaGeoms = world.objects.countries.geometries.filter(g => g.id !== '010' && g.id !== 10 && g.id !== 'ATA');
 const mergedLand = topojson.merge(world, nonAntarcticaGeoms);
@@ -88,5 +93,8 @@ export const countryVectorPaths: Record<string, string> = ${JSON.stringify(count
 export const pinCoordinates: Record<string, { x: number; y: number }> = ${JSON.stringify(pins, null, 2)};
 `;
 
-fs.writeFileSync('src/data/addresses/worldMapData.ts', outContent);
+const outPath = path.resolve(__dirname, '../src/data/addresses/worldMapData.ts');
+const tempPath = `${outPath}.tmp`;
+fs.writeFileSync(tempPath, outContent);
+fs.renameSync(tempPath, outPath);
 console.log('Regenerated worldMapData.ts with clean non-Antarctica land!');

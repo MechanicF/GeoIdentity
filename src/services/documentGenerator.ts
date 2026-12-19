@@ -230,25 +230,38 @@ export function generateDocument(countryCode: CountryCode, gender: Gender, birth
       const dd = Math.floor(1 + Math.random() * 28).toString().padStart(2, '0');
       const g = birthYear < 2000 ? (gender === 'male' ? 1 : 2) : (gender === 'male' ? 3 : 4);
       const rand6 = Math.floor(100000 + Math.random() * 900000).toString();
+      const first12 = `${yy}${mm}${dd}${g}${rand6.substring(0, 5)}`;
+      const weights = [2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5];
+      let sum = 0;
+      for (let i = 0; i < 12; i++) {
+        sum += parseInt(first12.charAt(i), 10) * weights[i];
+      }
+      const check = (11 - (sum % 11)) % 10;
       return {
         typeName: 'Resident Registration Number (RRN)',
         typeNameZh: '韩国居民登录番号 (주민등록번호)',
         typeNameLocal: '주민등록번호 (RRN)',
-        docNumber: `${yy}${mm}${dd}-${g}${rand6}`,
+        docNumber: `${yy}${mm}${dd}-${g}${rand6.substring(0, 5)}${check}`,
         description: '符合韩国行政安全部住民登录规则（含出生年月日与性别码）'
       };
     }
 
     case 'CH': {
-      // Switzerland AHV-Nr: 756.XXXX.XXXX.XX
+      // Switzerland AHV-Nr: 756.XXXX.XXXX.XX (EAN-13 check digit)
       const p1 = Math.floor(1000 + Math.random() * 9000);
       const p2 = Math.floor(1000 + Math.random() * 9000);
-      const p3 = Math.floor(10 + Math.random() * 90);
+      const p3 = Math.floor(10 + Math.random() * 90).toString().padStart(2, '0');
+      const first12 = `756${p1}${p2}${p3[0]}`;
+      let sum = 0;
+      for (let i = 0; i < 12; i++) {
+        sum += (i % 2 === 0 ? 1 : 3) * parseInt(first12.charAt(i), 10);
+      }
+      const check = (10 - (sum % 10)) % 10;
       return {
         typeName: 'AHV / AVS Number',
         typeNameZh: '瑞士社会保险号 (AHV/AVS)',
         typeNameLocal: 'AHV-Nummer / No AVS',
-        docNumber: `756.${p1}.${p2}.${p3}`,
+        docNumber: `756.${p1}.${p2}.${p3[0]}${check}`,
         description: '符合瑞士联邦社会保险署标准 756 国家前缀规范'
       };
     }
@@ -292,7 +305,23 @@ export function generateDocument(countryCode: CountryCode, gender: Gender, birth
       const day = gender === 'male' ? Math.floor(1 + Math.random() * 28) : Math.floor(41 + Math.random() * 28);
       cf += day.toString().padStart(2, '0');
       cf += 'F205'; // Milano code
-      cf += letters[Math.floor(Math.random() * letters.length)];
+      const oddTable: Record<string, number> = {
+        '0': 1, '1': 0, '2': 5, '3': 7, '4': 9, '5': 13, '6': 15, '7': 17, '8': 19, '9': 21,
+        'A': 1, 'B': 0, 'C': 5, 'D': 7, 'E': 9, 'F': 13, 'G': 15, 'H': 17, 'I': 19, 'J': 21,
+        'K': 2, 'L': 4, 'M': 18, 'N': 20, 'O': 11, 'P': 3, 'Q': 6, 'R': 8, 'S': 12, 'T': 14,
+        'U': 16, 'V': 10, 'W': 22, 'X': 25, 'Y': 24, 'Z': 23
+      };
+      const evenTable: Record<string, number> = {
+        '0': 0, '1': 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9,
+        'A': 0, 'B': 1, 'C': 2, 'D': 3, 'E': 4, 'F': 5, 'G': 6, 'H': 7, 'I': 8, 'J': 9,
+        'K': 10, 'L': 11, 'M': 12, 'N': 13, 'O': 14, 'P': 15, 'Q': 16, 'R': 17, 'S': 18, 'T': 19,
+        'U': 20, 'V': 21, 'W': 22, 'X': 23, 'Y': 24, 'Z': 25
+      };
+      let sum = 0;
+      for (let i = 0; i < 15; i++) {
+        sum += (i % 2 === 0 ? oddTable[cf.charAt(i)] : evenTable[cf.charAt(i)]);
+      }
+      cf += String.fromCharCode(65 + (sum % 26));
       return {
         typeName: 'Codice Fiscale',
         typeNameZh: '意大利税号 (Codice Fiscale)',
@@ -317,8 +346,12 @@ export function generateDocument(countryCode: CountryCode, gender: Gender, birth
     }
 
     case 'NL': {
-      // Netherlands BSN: 9 digits
-      const digits = Math.floor(100000000 + Math.random() * 900000000).toString();
+      // Netherlands BSN: 9 digits, 11-proof
+      const weights = [9, 8, 7, 6, 5, 4, 3, 2, -1];
+      let digits: string;
+      do {
+        digits = Math.floor(100000000 + Math.random() * 900000000).toString();
+      } while (digits.split('').reduce((sum, d, i) => sum + parseInt(d, 10) * weights[i], 0) % 11 !== 0);
       return {
         typeName: 'BSN (Burgerservicenummer)',
         typeNameZh: '荷兰公民公民服务号 (BSN)',
@@ -630,5 +663,7 @@ export function generateDocument(countryCode: CountryCode, gender: Gender, birth
         description: '仅用于土耳其 11 位数字格式与界面测试的合成编号，非真实 T.C. Kimlik No'
       };
     }
+    default:
+      throw new Error(`Unsupported countryCode: ${countryCode}`);
   }
 }

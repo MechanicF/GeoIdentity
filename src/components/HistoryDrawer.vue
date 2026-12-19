@@ -9,6 +9,11 @@
 
     <!-- Slide-over Drawer -->
     <div
+      ref="drawerRef"
+      role="dialog"
+      aria-modal="true"
+      tabindex="-1"
+      @keydown.esc="$emit('close')"
       :class="[
         'fixed inset-y-0 right-0 z-50 w-full max-w-[88vw] sm:max-w-md bg-white dark:bg-slate-900 shadow-2xl border-l border-slate-200 dark:border-slate-800 transform transition-all duration-300 ease-in-out flex flex-col',
         isOpen ? 'translate-x-0 opacity-100 visible pointer-events-auto' : 'translate-x-full opacity-0 invisible pointer-events-none'
@@ -98,7 +103,7 @@
           >
             <div class="flex items-center gap-3">
               <img
-                :src="item.basic.avatar"
+                :src="safeAvatarUrl(item.basic.avatar)"
                 :alt="item.basic.fullName"
                 class="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5 object-cover"
               />
@@ -137,7 +142,7 @@
           >
             <div class="flex items-center gap-3">
               <img
-                :src="item.basic.avatar"
+                :src="safeAvatarUrl(item.basic.avatar)"
                 :alt="item.basic.fullName"
                 class="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 p-0.5 object-cover"
               />
@@ -163,14 +168,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, watch, nextTick } from 'vue';
 import { Clock, X, Star, FolderOpen } from 'lucide-vue-next';
 import CountryFlag from './CountryFlag.vue';
 import type { CountryCode, GeneratedIdentity } from '../types/identity';
 import { COUNTRIES } from '../data/countries';
 import { useI18n } from '../i18n';
 
-defineProps<{
+const props = defineProps<{
   isOpen: boolean;
   historyList: GeneratedIdentity[];
   favoritesList: GeneratedIdentity[];
@@ -185,6 +190,23 @@ const emit = defineEmits<{
 const { t, locale } = useI18n();
 
 const activeTab = ref<'history' | 'favorites'>('history');
+const drawerRef = ref<HTMLElement | null>(null);
+
+function safeAvatarUrl(url: string | undefined): string {
+  if (typeof url !== 'string') return '';
+  if (url.startsWith('https://') || url.startsWith('data:image/')) return url;
+  return '';
+}
+
+watch(
+  () => props.isOpen,
+  async (open) => {
+    if (open) {
+      await nextTick();
+      drawerRef.value?.focus();
+    }
+  }
+);
 
 function countryDisplayName(code: CountryCode): string {
   const found = COUNTRIES.find(c => c.code === code);

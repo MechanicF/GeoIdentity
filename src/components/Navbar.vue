@@ -360,6 +360,7 @@ import {
 } from 'lucide-vue-next';
 import { useI18n } from '../i18n';
 import { usePwaInstall } from '../composables/usePwaInstall';
+import { safeGetItem, safeSetItem } from '../services/safeStorage';
 
 defineProps<{
   favoriteCount: number;
@@ -402,10 +403,10 @@ function toggleTheme() {
   isDark.value = !isDark.value;
   if (isDark.value) {
     document.documentElement.classList.add('dark');
-    localStorage.setItem('theme', 'dark');
+    safeSetItem('theme', 'dark');
   } else {
     document.documentElement.classList.remove('dark');
-    localStorage.setItem('theme', 'light');
+    safeSetItem('theme', 'light');
   }
   updateMetaThemeColor(isDark.value);
 }
@@ -429,7 +430,7 @@ function handleClickOutside(event: MouseEvent) {
 
 onMounted(() => {
   document.addEventListener('click', handleClickOutside);
-  const savedTheme = localStorage.getItem('theme');
+  const savedTheme = safeGetItem('theme');
   const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
   if (savedTheme === 'dark' || (!savedTheme && prefersDark)) {
     isDark.value = true;

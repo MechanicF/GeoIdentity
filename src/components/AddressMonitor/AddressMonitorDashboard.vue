@@ -278,6 +278,9 @@
     <!-- Sample Addresses Modal -->
     <div
       v-if="sampleDrawerOpen && activeSampleCountry"
+      role="dialog"
+      aria-modal="true"
+      @keydown.esc="sampleDrawerOpen = false"
       class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-200"
     >
       <div class="relative w-full max-w-2xl max-h-[85vh] bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden">
@@ -314,7 +317,7 @@
             </h5>
             <div class="grid grid-cols-1 gap-2">
               <div
-                v-for="(addr, idx) in sampleResidentialList"
+                v-for="(addr, idx) in sampleResidentialList.slice(0, sampleVisibleCount)"
                 :key="'res-' + idx"
                 class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 text-xs space-y-1"
               >
@@ -334,6 +337,15 @@
                 </div>
               </div>
             </div>
+            <div v-if="sampleResidentialList.length > sampleVisibleCount" class="flex justify-center">
+              <button
+                type="button"
+                @click="sampleVisibleCount += SAMPLE_INCREMENT"
+                class="px-3 py-1.5 text-xs font-medium rounded-lg text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 cursor-pointer"
+              >
+                {{ t('monitor.loadMore') }} ({{ Math.min(sampleVisibleCount, sampleLandmarkList.length) }}/{{ sampleLandmarkList.length }}) ({{ Math.min(sampleVisibleCount, sampleResidentialList.length) }}/{{ sampleResidentialList.length }})
+              </button>
+            </div>
           </div>
 
           <!-- Section 2: Real Landmark Seeds -->
@@ -344,7 +356,7 @@
             </h5>
             <div class="grid grid-cols-1 gap-2">
               <div
-                v-for="(addr, idx) in sampleLandmarkList"
+                v-for="(addr, idx) in sampleLandmarkList.slice(0, sampleVisibleCount)"
                 :key="'lm-' + idx"
                 class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 text-xs space-y-1"
               >
@@ -364,6 +376,15 @@
                   {{ getAddressSourceRuleSummary(addr, isZh ? 'zh' : 'en') }}
                 </a>
               </div>
+            </div>
+            <div v-if="sampleLandmarkList.length > sampleVisibleCount" class="flex justify-center">
+              <button
+                type="button"
+                @click="sampleVisibleCount += SAMPLE_INCREMENT"
+                class="px-3 py-1.5 text-xs font-medium rounded-lg text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 cursor-pointer"
+              >
+                {{ t('monitor.loadMore') }}
+              </button>
             </div>
           </div>
         </div>
@@ -392,7 +413,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, nextTick, watch } from 'vue';
 import {
   ArrowLeft, Globe, Building2, Home, GitFork, RefreshCw,
   Search, CheckCircle2, X, Zap
@@ -466,21 +487,30 @@ function formatContinent(c: string) {
   return label === key ? c : label;
 }
 
-function runHealthAudit() {
+async function runHealthAudit() {
+  if (isAuditing.value) return;
   isAuditing.value = true;
   auditNotice.value = '';
-  const addresses = [...Object.values(ADDRESS_MAP).flat(), ...RESIDENTIAL_ADDRESSES];
-  const valid = addresses.every(a => {
-    const validPostcode = isValidCountryPostcode(a.countryCode, a.postcode, {
-      source: a.source,
-      postcodeStatus: a.postcodeStatus
+  await nextTick();
+  try {
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    const addresses = [...Object.values(ADDRESS_MAP).flat(), ...RESIDENTIAL_ADDRESSES];
+    const valid = addresses.every(a => {
+      const validPostcode = isValidCountryPostcode(a.countryCode, a.postcode, {
+        source: a.source,
+        postcodeStatus: a.postcodeStatus
+      });
+      return a.street.trim() && a.city.trim() && validPostcode &&
+        Number.isFinite(a.lat) && Number.isFinite(a.lng) && Math.abs(a.lat) <= 90 && Math.abs(a.lng) <= 180;
     });
-    return a.street.trim() && a.city.trim() && validPostcode &&
-      Number.isFinite(a.lat) && Number.isFinite(a.lng) && Math.abs(a.lat) <= 90 && Math.abs(a.lng) <= 180;
-  });
-  auditPassed.value = valid && addresses.length === metadata.stats.totalPhysicalVerifiedAddresses;
-  auditNotice.value = auditPassed.value ? t('monitor.auditPassed') : t('monitor.auditFailed');
-  isAuditing.value = false;
+    auditPassed.value = valid && addresses.length === metadata.stats.totalPhysicalVerifiedAddresses;
+    auditNotice.value = auditPassed.value ? t('monitor.auditPassed') : t('monitor.auditFailed');
+  } catch (err) {
+    auditPassed.value = false;
+    auditNotice.value = t('monitor.auditError') || (err instanceof Error ? err.message : String(err));
+  } finally {
+    isAuditing.value = false;
+  }
 }
 
 // Sample modal state
@@ -488,11 +518,18 @@ const sampleDrawerOpen = ref(false);
 const activeSampleCountry = ref<any>(null);
 const sampleLandmarkList = ref<RealAddress[]>([]);
 const sampleResidentialList = ref<RealAddress[]>([]);
+const sampleVisibleCount = ref(100);
+const SAMPLE_INCREMENT = 100;
+
+watch(sampleDrawerOpen, (open) => {
+  if (!open) sampleVisibleCount.value = SAMPLE_INCREMENT;
+});
 
 function openSampleDrawer(country: any) {
   activeSampleCountry.value = country;
   sampleLandmarkList.value = ADDRESS_MAP[country.code as CountryCode] || [];
   sampleResidentialList.value = RESIDENTIAL_ADDRESSES.filter(a => a.countryCode === country.code);
+  sampleVisibleCount.value = SAMPLE_INCREMENT;
   sampleDrawerOpen.value = true;
 }
 

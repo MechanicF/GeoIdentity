@@ -1,5 +1,23 @@
 import type { Gender, CountryCode } from '../types/identity';
 
+function fnv1a64(input: string): string {
+  let hash = 0xcbf29ce484222325n;
+  const prime = 0x100000001b3n;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= BigInt(input.charCodeAt(i));
+    hash = (hash * prime) % (1n << 64n);
+  }
+  return hash.toString(16).padStart(16, '0');
+}
+
+// Hash the seed so name/gender/age plaintext never reaches the avatar
+// provider's logs (P2-18); same identity still maps to the same avatar.
+function hashIdentitySeed(fullName: string, gender: Gender, age: number): string {
+  const base = `${fullName}_${gender}_${age}`;
+  return [fnv1a64(`${base}:saltA`), fnv1a64(`${base}:saltB`), fnv1a64(`${base}:saltC`)].join('');
+}
+
+
 /**
  * Generates an age-appropriate, gender-accurate, and naturally styled avatar URL.
  * Solves DiceBear defaults where gender and age were previously ignored,
@@ -130,7 +148,7 @@ export function buildRealisticAvatar(
   const accessoriesOptions = ['prescription01', 'prescription02', 'round', 'wayfarers'];
 
   const params = new URLSearchParams();
-  params.set('seed', `${fullName}_${gender}_${age}`);
+  params.set('seed', hashIdentitySeed(fullName, gender, age));
   params.set('top', topOptions.join(','));
   params.set('hairColor', hairColors.join(','));
   params.set('eyes', eyeOptions.join(','));

@@ -10,7 +10,7 @@
         <div class="flex items-center gap-3.5 sm:gap-5 min-w-0 w-full sm:w-auto">
           <div class="relative group shrink-0">
             <img
-              :src="identity.basic.avatar"
+              :src="safeAvatarUrl(identity.basic.avatar)"
               :alt="identity.basic.fullName"
               class="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-primary-50 dark:bg-primary-950/60 p-1 border-2 border-primary-500/20 dark:border-primary-500/30 object-cover shadow-md shadow-primary-500/10"
             />
@@ -80,7 +80,15 @@
               <!-- Timezone & Local Time -->
               <span class="px-2 py-0.5 text-[11px] sm:text-xs rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium flex items-center gap-1">
                 <Clock class="w-3 h-3 text-slate-400" />
-                <span>{{ identity.address.timezoneCode || 'UTC' }} · {{ currentTimeStr }}</span>
+                <span>
+                  <template v-if="isFallback">
+                    {{ locale === 'zh' ? '本地时间' : 'Local time' }}
+                  </template>
+                  <template v-else>
+                    {{ identity.address.timezoneCode || 'UTC' }}
+                  </template>
+                  · {{ currentTimeStr }}
+                </span>
               </span>
             </div>
           </div>
@@ -240,6 +248,10 @@
           <!-- Street Address (Line 1) -->
           <div
             @click="copyField(identity.address.addressLine1 || identity.address.street || '', 'street')"
+            tabindex="0"
+            role="button"
+            @keydown.enter="copyField(identity.address.addressLine1 || identity.address.street || '', 'street')"
+            @keydown.space.prevent="copyField(identity.address.addressLine1 || identity.address.street || '', 'street')"
             class="group p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-primary-400 dark:hover:border-primary-500 bg-slate-50/60 dark:bg-slate-800/40 cursor-pointer transition-all hover:shadow-sm sm:col-span-2 lg:col-span-1"
             :title="identity.address.addressLine1 || identity.address.street"
           >
@@ -256,6 +268,10 @@
           <!-- Unit / Suite (Line 2) -->
           <div
             @click="copyField(identity.address.addressLine2 || '', 'suite')"
+            tabindex="0"
+            role="button"
+            @keydown.enter="copyField(identity.address.addressLine2 || '', 'suite')"
+            @keydown.space.prevent="copyField(identity.address.addressLine2 || '', 'suite')"
             class="group p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-primary-400 dark:hover:border-primary-500 bg-slate-50/60 dark:bg-slate-800/40 cursor-pointer transition-all hover:shadow-sm"
             :title="identity.address.addressLine2 || 'N/A'"
           >
@@ -272,6 +288,10 @@
           <!-- City -->
           <div
             @click="copyField(identity.address.city || '', 'city')"
+            tabindex="0"
+            role="button"
+            @keydown.enter="copyField(identity.address.city || '', 'city')"
+            @keydown.space.prevent="copyField(identity.address.city || '', 'city')"
             class="group p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-primary-400 dark:hover:border-primary-500 bg-slate-50/60 dark:bg-slate-800/40 cursor-pointer transition-all hover:shadow-sm"
             :title="identity.address.city || 'N/A'"
           >
@@ -288,6 +308,10 @@
           <!-- State / Province -->
           <div
             @click="copyField(identity.address.stateFull || identity.address.state || '', 'state')"
+            tabindex="0"
+            role="button"
+            @keydown.enter="copyField(identity.address.stateFull || identity.address.state || '', 'state')"
+            @keydown.space.prevent="copyField(identity.address.stateFull || identity.address.state || '', 'state')"
             class="group p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-primary-400 dark:hover:border-primary-500 bg-slate-50/60 dark:bg-slate-800/40 cursor-pointer transition-all hover:shadow-sm"
             :title="identity.address.stateFull || identity.address.state || 'N/A'"
           >
@@ -304,6 +328,10 @@
           <!-- Postcode & Country -->
           <div
             @click="copyField(identity.address.postcode || '', 'postcode')"
+            tabindex="0"
+            role="button"
+            @keydown.enter="copyField(identity.address.postcode || '', 'postcode')"
+            @keydown.space.prevent="copyField(identity.address.postcode || '', 'postcode')"
             class="group p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-primary-400 dark:hover:border-primary-500 bg-slate-50/60 dark:bg-slate-800/40 cursor-pointer transition-all hover:shadow-sm"
             :title="identity.address.postcode || 'N/A'"
           >
@@ -358,6 +386,10 @@
             <!-- Phone -->
             <div
               @click="copyField(identity.contact.phoneFormatted, 'phone')"
+              tabindex="0"
+              role="button"
+              @keydown.enter="copyField(identity.contact.phoneFormatted, 'phone')"
+              @keydown.space.prevent="copyField(identity.contact.phoneFormatted, 'phone')"
               class="group flex items-center justify-between p-2.5 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors"
             >
               <div>
@@ -373,6 +405,10 @@
             <!-- Email -->
             <div
               @click="copyField(identity.contact.email, 'email')"
+              tabindex="0"
+              role="button"
+              @keydown.enter="copyField(identity.contact.email, 'email')"
+              @keydown.space.prevent="copyField(identity.contact.email, 'email')"
               class="group flex items-center justify-between p-2.5 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors"
             >
               <div class="min-w-0 flex-1 mr-2">
@@ -393,6 +429,10 @@
             <!-- Username -->
             <div
               @click="copyField(identity.contact.username, 'username')"
+              tabindex="0"
+              role="button"
+              @keydown.enter="copyField(identity.contact.username, 'username')"
+              @keydown.space.prevent="copyField(identity.contact.username, 'username')"
               class="group flex items-center justify-between p-2.5 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors"
             >
               <div class="min-w-0 flex-1 mr-2">
@@ -427,6 +467,10 @@
 
             <div
               @click="copyField(identity.document.docNumber, 'docNumber')"
+              tabindex="0"
+              role="button"
+              @keydown.enter="copyField(identity.document.docNumber, 'docNumber')"
+              @keydown.space.prevent="copyField(identity.document.docNumber, 'docNumber')"
               class="group p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 cursor-pointer hover:border-purple-400 transition-all mb-3"
             >
               <div class="flex items-center justify-between text-xs text-slate-400 dark:text-slate-500 mb-1">
@@ -471,6 +515,10 @@
           <!-- Company -->
           <div
             @click="copyField(identity.occupation.company, 'company')"
+            tabindex="0"
+            role="button"
+            @keydown.enter="copyField(identity.occupation.company, 'company')"
+            @keydown.space.prevent="copyField(identity.occupation.company, 'company')"
             class="group p-3 rounded-xl bg-slate-50/60 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 cursor-pointer"
           >
             <div class="flex items-center justify-between text-xs text-slate-400 mb-0.5">
@@ -486,6 +534,10 @@
           <!-- Title -->
           <div
             @click="copyField(identity.occupation.title, 'title')"
+            tabindex="0"
+            role="button"
+            @keydown.enter="copyField(identity.occupation.title, 'title')"
+            @keydown.space.prevent="copyField(identity.occupation.title, 'title')"
             class="group p-3 rounded-xl bg-slate-50/60 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 cursor-pointer"
           >
             <div class="flex items-center justify-between text-xs text-slate-400 mb-0.5">
@@ -501,6 +553,10 @@
           <!-- University -->
           <div
             @click="copyField(identity.occupation.university, 'university')"
+            tabindex="0"
+            role="button"
+            @keydown.enter="copyField(identity.occupation.university, 'university')"
+            @keydown.space.prevent="copyField(identity.occupation.university, 'university')"
             class="group p-3 rounded-xl bg-slate-50/60 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 cursor-pointer"
           >
             <div class="flex items-center justify-between text-xs text-slate-400 mb-0.5">
@@ -536,6 +592,10 @@
           <!-- Card Number -->
           <div
             @click="copyField(identity.finance.cardNumber, 'cardNumber')"
+            tabindex="0"
+            role="button"
+            @keydown.enter="copyField(identity.finance.cardNumber, 'cardNumber')"
+            @keydown.space.prevent="copyField(identity.finance.cardNumber, 'cardNumber')"
             class="group p-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition-colors"
           >
             <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
@@ -553,6 +613,10 @@
             <!-- Expiry Date (MM/YY) -->
             <div
               @click="copyField(`${identity.finance.expMonth}/${identity.finance.expYear}`, 'exp')"
+              tabindex="0"
+              role="button"
+              @keydown.enter="copyField(`${identity.finance.expMonth}/${identity.finance.expYear}`, 'exp')"
+              @keydown.space.prevent="copyField(`${identity.finance.expMonth}/${identity.finance.expYear}`, 'exp')"
               class="group p-2.5 sm:p-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition-colors"
             >
               <div class="flex items-center justify-between text-[11px] text-slate-400 mb-1">
@@ -572,6 +636,10 @@
             <!-- Security Code (CVV / CID) with dynamic 3-digit vs 4-digit AmEx indicator -->
             <div
               @click="copyField(identity.finance.cvv, 'cvv')"
+              tabindex="0"
+              role="button"
+              @keydown.enter="copyField(identity.finance.cvv, 'cvv')"
+              @keydown.space.prevent="copyField(identity.finance.cvv, 'cvv')"
               class="group p-2.5 sm:p-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition-colors"
             >
               <div class="flex items-center justify-between text-[11px] text-slate-400 mb-1">
@@ -596,6 +664,10 @@
           <!-- Issuing Bank Row (新起独立完整行，杜绝截断省略号) -->
           <div
             @click="copyField(identity.finance.bankName, 'bank')"
+            tabindex="0"
+            role="button"
+            @keydown.enter="copyField(identity.finance.bankName, 'bank')"
+            @keydown.space.prevent="copyField(identity.finance.bankName, 'bank')"
             class="group p-2.5 sm:p-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition-colors flex items-center justify-between gap-3"
           >
             <div class="flex items-center gap-2.5 min-w-0 flex-1">
@@ -632,7 +704,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import CountryFlag from './CountryFlag.vue';
 import {
   MapPin,
@@ -680,6 +752,12 @@ const emit = defineEmits<{
 }>();
 
 const { locale, t } = useI18n();
+
+function safeAvatarUrl(url: string | undefined): string {
+  if (typeof url !== 'string') return '';
+  if (url.startsWith('https://') || url.startsWith('data:image/')) return url;
+  return '';
+}
 
 // 3-segment card profile display language ('zh' | 'en' | 'local')
 const cardLang = ref<CardLanguage>(locale.value === 'en' ? 'en' : 'zh');
@@ -851,22 +929,38 @@ const forwarderShippingText = computed(() => {
   );
 });
 
-const currentTimeStr = computed(() => {
-  try {
-    const tz = props.identity.address.timezone;
-    if (tz && tz.includes('/')) {
-      const iana = tz.split(' ')[0];
-      return new Intl.DateTimeFormat('zh-CN', {
+const currentTimeStr = ref('');
+const isFallback = ref(false);
+
+function updateCurrentTime() {
+  const tz = props.identity.address.timezone;
+  if (tz && tz.includes('/')) {
+    const iana = tz.split(' ')[0];
+    try {
+      currentTimeStr.value = new Intl.DateTimeFormat(locale.value, {
         timeZone: iana,
         hour: '2-digit',
         minute: '2-digit',
         second: '2-digit',
         hour12: false
       }).format(new Date());
-    }
-  } catch (_e) {}
-  return new Date().toLocaleTimeString();
+      isFallback.value = false;
+      return;
+    } catch (_e) {}
+  }
+  currentTimeStr.value = new Date().toLocaleTimeString();
+  isFallback.value = true;
+}
+
+let timeInterval: number | undefined;
+onMounted(() => {
+  updateCurrentTime();
+  timeInterval = window.setInterval(updateCurrentTime, 1000);
 });
+onUnmounted(() => {
+  if (timeInterval) window.clearInterval(timeInterval);
+});
+watch(() => props.identity.address.timezone, updateCurrentTime);
 
 function fallbackCopy(text: string) {
   const textArea = document.createElement('textarea');

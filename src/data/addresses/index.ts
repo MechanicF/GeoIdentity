@@ -17,6 +17,18 @@ import osmApartments from './osmApartments.json';
 import overtureResidential from './overtureResidential.json';
 import { isSourcedAddress, getAddressSourceRuleSummary } from './sourceMeta';
 
+export type AddressGenerationErrorCode = 'NO_SOURCED_ADDRESS' | 'NO_MATCHING_ADDRESS';
+
+/** Coded error so UI control flow does not depend on message prefixes (P2-25). */
+export class AddressGenerationError extends Error {
+  readonly code: AddressGenerationErrorCode;
+  constructor(code: AddressGenerationErrorCode, message: string) {
+    super(message);
+    this.name = 'AddressGenerationError';
+    this.code = code;
+  }
+}
+
 type OsmApartment = Pick<RealAddress, 'street' | 'city' | 'state' | 'postcode' | 'lat' | 'lng' | 'postcodeStatus'> & {
   id: string;
   building?: string;
@@ -388,7 +400,7 @@ export function getSourcedAddress(
 ): RealAddress {
   const candidates = getSourcedCandidates(countryCode, stateCode, city, isTaxFreeOnly);
   if (candidates.length === 0) {
-    throw new Error(`No sourced address for ${countryCode}${stateCode ? `/${stateCode}` : ''}${city ? `/${city}` : ''}${isTaxFreeOnly ? ' in a tax-free region' : ''}`);
+    throw new AddressGenerationError('NO_SOURCED_ADDRESS', `No sourced address for ${countryCode}${stateCode ? `/${stateCode}` : ''}${city ? `/${city}` : ''}${isTaxFreeOnly ? ' in a tax-free region' : ''}`);
   }
   const raw = candidates[Math.floor(Math.random() * candidates.length)];
   const isOverture = raw.source === 'OvertureMaps';
@@ -425,7 +437,7 @@ export function getRandomAddress(
     if (rule) {
       return deriveStreetAddress(rule);
     }
-    throw new Error(`No matching address for ${countryCode}${stateCode ? `/${stateCode}` : ''} in ${mode} mode`);
+    throw new AddressGenerationError('NO_MATCHING_ADDRESS', `No matching address for ${countryCode}${stateCode ? `/${stateCode}` : ''} in ${mode} mode`);
   }
 
   // Mode 3: 方案B (全球真实住宅/居民独栋地址库)
@@ -434,14 +446,14 @@ export function getRandomAddress(
     if (resAddr) {
       return resAddr;
     }
-    throw new Error(`No matching address for ${countryCode}${stateCode ? `/${stateCode}` : ''} in ${mode} mode`);
+    throw new AddressGenerationError('NO_MATCHING_ADDRESS', `No matching address for ${countryCode}${stateCode ? `/${stateCode}` : ''} in ${mode} mode`);
   }
 
   // Mode 1: 方案C (建筑地址样本)
   const candidates = getLandmarkCandidates(countryCode, stateCode, isTaxFreeOnly);
 
   if (candidates.length === 0) {
-    throw new Error(`No matching address for ${countryCode}${stateCode ? `/${stateCode}` : ''} in ${mode} mode`);
+    throw new AddressGenerationError('NO_MATCHING_ADDRESS', `No matching address for ${countryCode}${stateCode ? `/${stateCode}` : ''} in ${mode} mode`);
   }
 
   const index = Math.floor(Math.random() * candidates.length);

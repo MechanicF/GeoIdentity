@@ -177,7 +177,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref } from 'vue';
 import {
   Globe,
   Network,
@@ -215,11 +215,16 @@ const addressError = ref('');
 async function handleFetchClientIp() {
   if (isDetectingIp.value) return;
   isDetectingIp.value = true;
+  const previousInput = ipInput.value;
   try {
     const detected = await detectClientIp();
     if (detected) {
       ipInput.value = detected;
     }
+  } catch (error) {
+    console.error('Detect client IP failed', error);
+    addressError.value = t('ipGen.lookupFailed');
+    ipInput.value = previousInput;
   } finally {
     isDetectingIp.value = false;
   }
@@ -272,12 +277,4 @@ async function handleSearch() {
   }
 }
 
-onMounted(() => {
-  // Pre-fill with detected IP quietly
-  detectClientIp().then(ip => {
-    if (ip && !ipInput.value) {
-      ipInput.value = ip;
-    }
-  });
-});
 </script>

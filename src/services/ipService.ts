@@ -1,42 +1,59 @@
-﻿import type { IpConsensusResult, IpQuerySourceResult } from '../types/ip';
+import type { IpConsensusResult, IpQuerySourceResult } from '../types/ip';
 import { COUNTRIES } from '../data/countries';
 
 const TIMEOUT_MS = 4000;
 
-function fetchWithTimeout(url: string, ms = TIMEOUT_MS, fetcher: typeof fetch = fetch): Promise<Response> {
+async function fetchJsonWithTimeout(url: string, ms = TIMEOUT_MS, fetcher: typeof fetch = fetch): Promise<{ ok: boolean; status: number; data: any }> {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), ms);
-  return fetcher(url, { signal: controller.signal })
-    .finally(() => clearTimeout(id));
+  try {
+    const res = await fetcher(url, { signal: controller.signal });
+    // Body read stays inside the same timeout window (P1-2): the timer is
+    // only cleared after res.json() settles, not when headers arrive.
+    const data = await res.json();
+    return { ok: res.ok, status: res.status, data };
+  } finally {
+    clearTimeout(id);
+  }
+}
+
+async function fetchTextWithTimeout(url: string, ms = TIMEOUT_MS, fetcher: typeof fetch = fetch): Promise<{ ok: boolean; status: number; text: string }> {
+  const controller = new AbortController();
+  const id = setTimeout(() => controller.abort(), ms);
+  try {
+    const res = await fetcher(url, { signal: controller.signal });
+    const text = await res.text();
+    return { ok: res.ok, status: res.status, text };
+  } finally {
+    clearTimeout(id);
+  }
 }
 
 export async function detectClientIp(): Promise<string> {
-  try {
-    const res = await fetchWithTimeout('https://api.ipify.org?format=json', 3000);
-    if (res.ok) {
-      const data = await res.json();
-      if (data.ip) return data.ip;
+  // Try each endpoint in order; HTTP errors / missing ip fall through to
+  // the next endpoint too, not only network exceptions (P2-15).
+  const tasks: Array<() => Promise<string | null>> = [
+    async () => {
+      const { ok, data } = await fetchJsonWithTimeout('https://api.ipify.org?format=json', 3000);
+      return ok && data && typeof data.ip === 'string' && data.ip.trim() ? data.ip.trim() : null;
+    },
+    async () => {
+      const { ok, data } = await fetchJsonWithTimeout('https://ipwho.is/', 3000);
+      return ok && data && typeof data.ip === 'string' && data.ip.trim() ? data.ip.trim() : null;
+    },
+    async () => {
+      const { ok, text } = await fetchTextWithTimeout('/cdn-cgi/trace', 2500);
+      if (!ok) return null;
+      const match = text.match(/ip=([^\r\n]+)/);
+      return match && match[1] ? match[1].trim() : null;
     }
-  } catch {
-    // Fallback 1: ipwho.is
+  ];
+  for (const task of tasks) {
     try {
-      const res = await fetchWithTimeout('https://ipwho.is/', 3000);
-      if (res.ok) {
-        const data = await res.json();
-        if (data.ip) return data.ip;
-      }
+      const ip = await task();
+      if (ip) return ip;
     } catch {
-      // Fallback 2: cloudflare cdn-cgi/trace
-      try {
-        const res = await fetchWithTimeout('/cdn-cgi/trace', 2500);
-        if (res.ok) {
-          const text = await res.text();
-          const match = text.match(/ip=([^\r\n]+)/);
-          if (match && match[1]) return match[1].trim();
-        }
-      } catch {
-        // Ignore
-      }
+      // Continue to next endpoint
     }
   }
   return '';
@@ -71,11 +88,10 @@ function matchCountryCode(rawCode?: string, rawName?: string): string {
 }
 
 async function fetchIpJson(url: string, fetcher: typeof fetch): Promise<Record<string, any>> {
-  const res = await fetchWithTimeout(url, TIMEOUT_MS, fetcher);
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
+  const { ok, status, data } = await fetchJsonWithTimeout(url, TIMEOUT_MS, fetcher);
+  if (!ok) {
+    throw new Error(`HTTP ${status}`);
   }
-  const data = await res.json();
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     throw new Error('Invalid IP API response');
   }
@@ -228,7 +244,7 @@ async function queryIpGuide(ip: string, fetcher: typeof fetch = fetch): Promise<
       ip: d.ip || ip,
       country: countryName,
       countryCode: matchCountryCode(undefined, countryName),
-      region: d.location?.city || '',
+      region: '', // ip.guide has no region field; do not pollute region with city (P2-6)
       city: cityName,
       postal: '',
       isp: d.autonomous_system?.organization || d.autonomous_system?.name || '',
@@ -338,7 +354,7 @@ export function summarizeIpConsensus(
   const isp = rep.isp || successfulResults.find(r => r.isp)?.isp || '';
 
   // Calculate confidence rate based on agreement
-  const confidenceRate = Math.round((topCityVoteCount / successfulResults.length) * 100);
+  const confidenceRate = results.length > 0 ? Math.round((topCityVoteCount / results.length) * 100) : 0; // denominator is total sources, not only successful ones (P2-7)
 
   // Re-map vote counts with display casing for frontend
   const displayCityVotes: Record<string, number> = {};

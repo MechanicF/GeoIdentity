@@ -1,4 +1,5 @@
 import { ref, computed } from 'vue';
+import { safeGetItem, safeSetItem } from '../services/safeStorage';
 import { zh } from './zh';
 import { en } from './en';
 
@@ -9,11 +10,11 @@ const currentLocale = ref<SupportedLocale>('zh');
 export function useI18n() {
   function setLocale(lang: SupportedLocale) {
     currentLocale.value = lang;
-    localStorage.setItem('geo_locale', lang);
+    safeSetItem('geo_locale', lang);
   }
 
   // Initialize from storage or browser language
-  const saved = localStorage.getItem('geo_locale') as SupportedLocale;
+  const saved = safeGetItem('geo_locale') as SupportedLocale | null;
   if (saved && (saved === 'zh' || saved === 'en')) {
     currentLocale.value = saved;
   }
