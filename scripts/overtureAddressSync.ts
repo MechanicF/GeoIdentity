@@ -127,6 +127,32 @@ const EXCLUDED_STREET_KEYWORDS = [
   'memorial', 'cathedral', 'duomo', 'palace'
 ];
 
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
+const MAX_EXTERNAL_STRING_LENGTH = 200;
+// STAC catalog/index plus Overture's own AWS/Azure asset buckets only;
+// a poisoned catalog must not point CI at arbitrary hosts (P2-35).
+const ALLOWED_DOWNLOAD_HOST = /^(stac\.overturemaps\.org|overturemaps[^.]*\.s3[.-][a-z0-9-]+\.amazonaws\.com|overturemaps[^.]*\.blob\.core\.windows\.net)$/;
+
+function sanitizeExternalString(value: string, maxLength = MAX_EXTERNAL_STRING_LENGTH): string {
+  return value.replace(CONTROL_CHARS, '').trim().slice(0, maxLength);
+}
+
+function assertAllowedDownloadUrl(url: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error(`Invalid download URL: ${url}`);
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error(`Download URL must use HTTPS: ${url}`);
+  }
+  const allowed = ALLOWED_DOWNLOAD_HOST.test(parsed.hostname);
+  if (!allowed) {
+    throw new Error(`Download URL host not in whitelist: ${parsed.hostname}`);
+  }
+}
+
 export const OVERTURE_AREAS: readonly OvertureSyncArea[] = [
   { countryCode: 'FR', city: 'Paris', state: 'IDF', bbox: { xmin: 2.333, ymin: 48.833, xmax: 2.338, ymax: 48.836 }, maxEntries: 10 },
   { countryCode: 'FR', city: 'Lyon', state: 'ARA', bbox: { xmin: 4.845, ymin: 45.755, xmax: 4.852, ymax: 45.760 }, maxEntries: 10 },
@@ -235,6 +261,7 @@ function createLiveOvertureFetcher(releaseOverride?: string): OvertureAreaFetche
         let release = releaseOverride || DEFAULT_OVERTURE_RELEASE;
         if (!releaseOverride) {
           try {
+            assertAllowedDownloadUrl(OVERTURE_STAC_CATALOG_URL);
             const catRes = await fetchWithTimeout(OVERTURE_STAC_CATALOG_URL);
             if (catRes.ok) {
               const cat = await catRes.json() as { latest?: string };
@@ -247,6 +274,7 @@ function createLiveOvertureFetcher(releaseOverride?: string): OvertureAreaFetche
           }
         }
         const indexUrl = `https://stac.overturemaps.org/${release}/collections.parquet`;
+        assertAllowedDownloadUrl(indexUrl);
         const idxFile = await asyncBufferFromUrl({ url: indexUrl, fetch: fetchWithTimeout });
         const rows = await parquetReadObjects({
           file: idxFile,
@@ -267,6 +295,7 @@ function createLiveOvertureFetcher(releaseOverride?: string): OvertureAreaFetche
     let cached = parquetCache.get(url);
     if (!cached) {
       cached = (async () => {
+        assertAllowedDownloadUrl(url);
         const file = await asyncBufferFromUrl({ url, fetch: fetchWithTimeout });
         const metadata = await parquetMetadataAsync(file);
         return { file, metadata };
@@ -382,14 +411,14 @@ function extractAreaCandidates(
     const id = row.id?.trim() || '';
     const country = row.country?.trim().toUpperCase() || '';
     const rawNumber = row.number?.trim() || '';
-    const rawStreet = row.street?.trim() || '';
+    const rawStreet = sanitizeExternalString(row.street || '');
     const rawPostcode = row.postcode?.trim() || '';
     const source = row.sources?.[0];
-    const license = source?.license?.trim() || '';
-    const dataset = source?.dataset?.trim() || '';
+    const license = sanitizeExternalString(source?.license?.trim() || '');
+    const dataset = sanitizeExternalString(source?.dataset?.trim() || '');
     const bbox = row.bbox;
 
-    if (!id || country !== area.countryCode || !bbox) continue;
+    if (!id || id.length > 200 || /[\u0000-\u001f\u007f]/.test(id) || country !== area.countryCode || !bbox) continue;
     if (!ALLOWED_OVERTURE_LICENSES.has(license) || !dataset) continue;
     if (!/^\d+(?:[\/-][A-Za-z0-9]+)?[A-Za-z]?$/.test(rawNumber) || !rawStreet) continue;
     const streetLower = rawStreet.toLowerCase();
@@ -509,7 +538,7 @@ export function assertOvertureSnapshotContinuity(
     const nextCount = nextByScope.get(scope)?.size || 0;
     const minRequired = prevCount - Math.floor(prevCount * 0.1);
     if (nextCount < minRequired) {
-      throw new Error(`Incomplete Overture Maps snapshot for ${scope}: got ${nextCount}/${prevCount} residential buildings`);
+      throw new Error(`Incomplete Overture Maps snapshot for ${scope}: got ${nextCount}/${prevCount} (${((nextCount / prevCount) * 100).toFixed(1)}%) residential buildings`);
     }
   }
 }
@@ -523,7 +552,30 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename
   syncOvertureResidential()
     .then(records => {
       const targetPath = path.resolve(__dirname, '../src/data/addresses/overtureResidential.json');
-      fs.writeFileSync(targetPath, JSON.stringify(records, null, 2) + '\n', 'utf-8');
+      let previous: OvertureResidentialAddress[] = [];
+      if (fs.existsSync(targetPath)) {
+        previous = JSON.parse(fs.readFileSync(targetPath, 'utf-8')) as OvertureResidentialAddress[];
+      }
+      if (previous.length > 0) {
+        assertOvertureSnapshotContinuity(previous, records);
+      }
+      const tempPath = `${targetPath}.tmp-${process.pid}-${Date.now()}`;
+      try {
+        const json = JSON.stringify(records, null, 2) + '\n';
+        const fd = fs.openSync(tempPath, 'w');
+        try {
+          fs.writeSync(fd, json);
+          fs.fsyncSync(fd);
+        } finally {
+          fs.closeSync(fd);
+        }
+        fs.renameSync(tempPath, targetPath);
+      } catch (error) {
+        if (fs.existsSync(tempPath)) {
+          try { fs.unlinkSync(tempPath); } catch {}
+        }
+        throw error;
+      }
       const byScope: Record<string, number> = {};
       for (const r of records) {
         const k = `${r.countryCode}:${r.state}`;

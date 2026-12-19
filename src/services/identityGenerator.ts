@@ -26,18 +26,20 @@ function generateRandomPhone(countryCode: CountryCode): { phone: string; formatt
     case 'US':
     case 'CA': {
       const area = Math.floor(201 + Math.random() * 700);
-      const mid = Math.floor(100 + Math.random() * 899);
-      const line = Math.floor(1000 + Math.random() * 9000);
+      const mid = 555;
+      const line = Math.floor(100 + Math.random() * 100);
+      const lineStr = line.toString().padStart(4, '0');
       return {
-        phone: `+1${area}${mid}${line}`,
-        formatted: `+1 (${area}) ${mid}-${line}`
+        phone: `+1${area}${mid}${lineStr}`,
+        formatted: `+1 (${area}) ${mid}-${lineStr}`
       };
     }
     case 'GB': {
-      const line = Math.floor(10000000 + Math.random() * 90000000);
+      const line = Math.floor(100000000 + Math.random() * 900000000);
+      const lineStr = line.toString();
       return {
         phone: `+447${line}`,
-        formatted: `+44 7${line.toString().substring(0, 3)} ${line.toString().substring(3)}`
+        formatted: `+44 7${lineStr.substring(0, 3)} ${lineStr.substring(3, 6)} ${lineStr.substring(6)}`
       };
     }
     case 'JP': {
@@ -172,7 +174,7 @@ function generateRandomPhone(countryCode: CountryCode): { phone: string; formatt
       };
     }
     case 'PH': {
-      const line = Math.floor(10000000 + Math.random() * 90000000);
+      const line = Math.floor(100000000 + Math.random() * 900000000);
       return {
         phone: `+639${line}`,
         formatted: `+63 9${line.toString().substring(0, 2)} ${line.toString().substring(2, 5)} ${line.toString().substring(5)}`
@@ -323,6 +325,8 @@ function generateRandomPhone(countryCode: CountryCode): { phone: string; formatt
         formatted: `+90 ${prefix} ${p1} ${p2} ${p3}`
       };
     }
+    default:
+      throw new Error(`Unsupported countryCode: ${countryCode}`);
   }
 }
 
@@ -344,6 +348,39 @@ function toEmailToken(value: string, fallback: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
   return ascii || fallback;
+}
+
+function assertValidCountryCode(code: string): asserts code is CountryCode {
+  if (!COUNTRIES.some(c => c.code === code)) {
+    throw new Error(`Unsupported countryCode: ${code}`);
+  }
+}
+
+function generateAgeAndBirthDate(ageRange?: string) {
+  let age = Math.floor(22 + Math.random() * 40);
+  if (ageRange && ageRange !== 'random') {
+    const [min, max] = ageRange.split('-').map(Number);
+    if (Number.isFinite(min) && Number.isFinite(max) && max >= min) {
+      age = Math.floor(min + Math.random() * (max - min + 1));
+    }
+  }
+  const currentYear = new Date().getFullYear();
+  const birthYear = currentYear - age;
+  const birthMonth = Math.floor(1 + Math.random() * 12);
+  const birthDay = Math.floor(1 + Math.random() * 28);
+  const birthDate = `${birthYear}-${birthMonth.toString().padStart(2, '0')}-${birthDay.toString().padStart(2, '0')}`;
+  return { age, birthYear, birthMonth, birthDate };
+}
+
+function generateEmailAndUsername(nameData: { firstName: string; lastName: string }) {
+  const cleanFirst = toEmailToken(nameData.firstName, 'user');
+  const cleanLast = toEmailToken(nameData.lastName, 'profile');
+  const numSuffix = Math.floor(10 + Math.random() * 90);
+  const emailDomains = ['example.com', 'example.org', 'example.net'];
+  const domain = emailDomains[Math.floor(Math.random() * emailDomains.length)];
+  const username = `${cleanFirst}.${cleanLast}${numSuffix}`;
+  const email = `${cleanFirst}.${cleanLast}${numSuffix}@${domain}`;
+  return { email, username };
 }
 
 function generateResidentialAddressLine2(countryCode: CountryCode): string {
@@ -373,7 +410,8 @@ function generateResidentialAddressLine2(countryCode: CountryCode): string {
 }
 
 export function generateIdentity(countryCode: CountryCode, options?: FilterOptions): GeneratedIdentity {
-  const country = COUNTRIES.find(c => c.code === countryCode) || COUNTRIES[0];
+  assertValidCountryCode(countryCode);
+  const country = COUNTRIES.find(c => c.code === countryCode)!;
 
   // Gender
   let gender: Gender = Math.random() > 0.5 ? 'male' : 'female';
@@ -382,28 +420,13 @@ export function generateIdentity(countryCode: CountryCode, options?: FilterOptio
   }
 
   // Age & Birth date
-  let age = Math.floor(22 + Math.random() * 40); // default 22-62
-  if (options?.ageRange && options.ageRange !== 'random') {
-    const [min, max] = options.ageRange.split('-').map(Number);
-    age = Math.floor(min + Math.random() * (max - min + 1));
-  }
-  const currentYear = new Date().getFullYear();
-  const birthYear = currentYear - age;
-  const birthMonth = Math.floor(1 + Math.random() * 12);
-  const birthDay = Math.floor(1 + Math.random() * 28);
-  const birthDate = `${birthYear}-${birthMonth.toString().padStart(2, '0')}-${birthDay.toString().padStart(2, '0')}`;
+  const { age, birthYear, birthMonth, birthDate } = generateAgeAndBirthDate(options?.ageRange);
 
   // Names
   const nameData = getRandomName(countryCode, gender);
 
   // Email & Username
-  const cleanFirst = toEmailToken(nameData.firstName, 'user');
-  const cleanLast = toEmailToken(nameData.lastName, 'profile');
-  const numSuffix = Math.floor(10 + Math.random() * 90);
-  const emailDomains = ['gmail.com', 'outlook.com', 'yahoo.com', 'icloud.com', 'proton.me'];
-  const domain = emailDomains[Math.floor(Math.random() * emailDomains.length)];
-  const username = `${cleanFirst}.${cleanLast}${numSuffix}`;
-  const email = `${cleanFirst}.${cleanLast}${numSuffix}@${domain}`;
+  const { email, username } = generateEmailAndUsername(nameData);
 
   // Phone
   const phoneObj = generateRandomPhone(countryCode);
@@ -505,7 +528,8 @@ export function generateIdentityFromAddress(
   options?: Partial<FilterOptions>
 ): GeneratedIdentity {
   const countryCode = customAddress.countryCode;
-  const country = COUNTRIES.find(c => c.code === countryCode) || COUNTRIES[0];
+  assertValidCountryCode(countryCode);
+  const country = COUNTRIES.find(c => c.code === countryCode)!;
 
   let gender: Gender = 'male';
   if (options?.gender === 'random' || !options?.gender) {
@@ -514,29 +538,11 @@ export function generateIdentityFromAddress(
     gender = options.gender;
   }
 
-  let minAge = 18;
-  let maxAge = 65;
-  if (options?.ageRange === '18-25') { minAge = 18; maxAge = 25; }
-  else if (options?.ageRange === '26-35') { minAge = 26; maxAge = 35; }
-  else if (options?.ageRange === '36-50') { minAge = 36; maxAge = 50; }
-  else if (options?.ageRange === '51-65') { minAge = 51; maxAge = 65; }
-
-  const age = Math.floor(minAge + Math.random() * (maxAge - minAge + 1));
-  const currentYear = new Date().getFullYear();
-  const birthYear = currentYear - age;
-  const birthMonth = Math.floor(1 + Math.random() * 12);
-  const birthDay = Math.floor(1 + Math.random() * 28);
-  const birthDate = `${birthYear}-${birthMonth.toString().padStart(2, '0')}-${birthDay.toString().padStart(2, '0')}`;
+  const { age, birthYear, birthMonth, birthDate } = generateAgeAndBirthDate(options?.ageRange);
 
   const nameData = getRandomName(countryCode, gender);
 
-  const cleanFirst = toEmailToken(nameData.firstName, 'user');
-  const cleanLast = toEmailToken(nameData.lastName, 'profile');
-  const numSuffix = Math.floor(10 + Math.random() * 90);
-  const emailDomains = ['gmail.com', 'outlook.com', 'yahoo.com', 'icloud.com', 'proton.me'];
-  const domain = emailDomains[Math.floor(Math.random() * emailDomains.length)];
-  const username = `${cleanFirst}.${cleanLast}${numSuffix}`;
-  const email = `${cleanFirst}.${cleanLast}${numSuffix}@${domain}`;
+  const { email, username } = generateEmailAndUsername(nameData);
 
   const phoneObj = generateRandomPhone(countryCode);
 
@@ -569,9 +575,9 @@ export function generateIdentityFromAddress(
 
   const industryGroup = OCCUPATIONS_BY_INDUSTRY[Math.floor(Math.random() * OCCUPATIONS_BY_INDUSTRY.length)];
   const title = industryGroup.titles[Math.floor(Math.random() * industryGroup.titles.length)];
-  const companyPool = COMPANIES_BY_COUNTRY[countryCode as CountryCode] || COMPANIES_BY_COUNTRY.US;
+  const companyPool = COMPANIES_BY_COUNTRY[countryCode] || COMPANIES_BY_COUNTRY.US;
   const company = companyPool[Math.floor(Math.random() * companyPool.length)];
-  const uniPool = UNIVERSITIES_BY_COUNTRY[countryCode as CountryCode] || UNIVERSITIES_BY_COUNTRY.US;
+  const uniPool = UNIVERSITIES_BY_COUNTRY[countryCode] || UNIVERSITIES_BY_COUNTRY.US;
   const university = uniPool[Math.floor(Math.random() * uniPool.length)];
   const degree = EDUCATION_DEGREES[Math.floor(Math.random() * EDUCATION_DEGREES.length)];
 

@@ -309,8 +309,9 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import type { CountryCode, GeneratedIdentity, FilterOptions, AddressMode } from './types/identity';
 import { COUNTRIES } from './data/countries';
-import { getAvailableAddressModes, resolveCompatibleAddressMode } from './data/addresses';
+import { getAvailableAddressModes, resolveCompatibleAddressMode, AddressGenerationError } from './data/addresses/index';
 import { generateIdentity } from './services/identityGenerator';
+import { safeGetItem, safeSetItem } from './services/safeStorage';
 import {
   getHistory,
   saveToHistory,
@@ -350,7 +351,7 @@ const activeGeneratorTab = ref<'standard' | 'ip'>('standard');
 const selectedCountryCode = ref<CountryCode>('US');
 const selectedState = ref<string>('');
 
-const savedMode = localStorage.getItem('geo_address_mode') as AddressMode | null;
+const savedMode = safeGetItem('geo_address_mode') as AddressMode | null;
 const filters = ref<FilterOptions>({
   gender: 'random',
   ageRange: 'random',
@@ -429,7 +430,21 @@ function handleHashChange() {
   }
 }
 
-function handleGenerate() {
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return;
+  if (isDisclaimerModalOpen.value) {
+    closeDisclaimer();
+  } else if (isHistoryDrawerOpen.value) {
+    isHistoryDrawerOpen.value = false;
+  } else if (isBatchModalOpen.value) {
+    isBatchModalOpen.value = false;
+  }
+}
+
+function handleGenerate(nextFilters?: FilterOptions) {
+  // FilterControls sends the full next filters with generate so generation
+  // never depends on the parent merging update:filters first (P2-32).
+  if (nextFilters) filters.value = { ...nextFilters };
   isGenerating.value = true;
   currentIdentity.value = null;
   addressError.value = '';
@@ -453,11 +468,7 @@ function handleGenerate() {
   } else {
     modeSwitchNotice.value = null;
   }
-  try {
-    localStorage.setItem('geo_address_mode', activeMode);
-  } catch (error) {
-    console.warn('Could not save address mode preference', error);
-  }
+  safeSetItem('geo_address_mode', activeMode);
   try {
     const newId = generateIdentity(selectedCountryCode.value, {
       ...filters.value,
@@ -468,10 +479,9 @@ function handleGenerate() {
     saveToHistory(newId);
     historyList.value = getHistory();
   } catch (error) {
-    if (!(error instanceof Error)) throw error;
-    if (error.message.startsWith('No sourced address')) addressError.value = t('addressMode.noSourcedAddress');
-    else if (error.message.startsWith('No matching address')) addressError.value = t('addressMode.noMatchingAddress');
-    else throw error;
+    if (error instanceof AddressGenerationError && error.code === 'NO_SOURCED_ADDRESS') addressError.value = t('addressMode.noSourcedAddress');
+    else if (error instanceof AddressGenerationError && error.code === 'NO_MATCHING_ADDRESS') addressError.value = t('addressMode.noMatchingAddress');
+    else addressError.value = error instanceof Error ? error.message : String(error);
   } finally {
     isGenerating.value = false;
   }
@@ -606,6 +616,7 @@ onMounted(() => {
 
   // URL Hash deep link check
   window.addEventListener('hashchange', handleHashChange);
+  window.addEventListener('keydown', handleKeydown);
   handleHashChange();
 
   // Load first identity without implicitly locking selectedState
@@ -628,5 +639,6 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('hashchange', handleHashChange);
+  window.removeEventListener('keydown', handleKeydown);
 });
 </script>

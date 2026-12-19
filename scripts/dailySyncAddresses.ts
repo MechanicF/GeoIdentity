@@ -19,6 +19,25 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEFAULT_OVERTURE_PATH = path.resolve(__dirname, '../src/data/addresses/overtureResidential.json');
 
+const DATA_DIR = path.resolve(__dirname, '../src/data/addresses');
+
+function cleanupAtomicResidue(dataDir: string): void {
+  if (!fs.existsSync(dataDir)) return;
+  const knownNames = new Set(['metadata.json', 'osmApartments.json', 'overtureResidential.json']);
+  for (const entry of fs.readdirSync(dataDir)) {
+    const match = entry.match(/^(.+)\.(tmp|bak)-[^\\/]+$/);
+    if (!match) continue;
+    const base = match[1];
+    if (!knownNames.has(base)) continue;
+    const full = path.join(dataDir, entry);
+    try {
+      if (fs.statSync(full).isFile()) fs.unlinkSync(full);
+    } catch {
+      // ignore cleanup errors
+    }
+  }
+}
+
 function loadDefaultOvertureSnapshot(): OvertureResidentialAddress[] {
   if (!fs.existsSync(DEFAULT_OVERTURE_PATH)) return [];
   return JSON.parse(fs.readFileSync(DEFAULT_OVERTURE_PATH, 'utf-8')) as OvertureResidentialAddress[];
@@ -280,6 +299,7 @@ export function writeJsonFilesAtomically(
 }
 
 async function main() {
+  cleanupAtomicResidue(DATA_DIR);
   const offlineMode = process.argv.includes('--offline');
   console.log(offlineMode ? '🔄 开始执行离线地址库统计刷新...' : '🔄 开始执行每日地址库自动化扫描与同步校验...');
 

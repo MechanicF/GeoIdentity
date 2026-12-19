@@ -116,6 +116,13 @@ const key = (countryCode: string, street: string, city: string, state: string) =
 
 const STREET_BEFORE_HN_COUNTRIES = new Set<CountryCode>(['PT', 'BE', 'AT', 'SE', 'FI', 'PL', 'HU', 'CZ', 'SK', 'SI', 'EE', 'LV', 'LT', 'HR', 'RO', 'TR']);
 
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
+const MAX_EXTERNAL_STRING_LENGTH = 200;
+
+function sanitizeExternalString(value: string, maxLength = MAX_EXTERNAL_STRING_LENGTH): string {
+  return value.replace(CONTROL_CHARS, '').trim().slice(0, maxLength);
+}
+
 function validSyncPostcode(postcode: string, area: OsmSyncArea): { valid: boolean; postcodeStatus?: OsmPostcodeStatus } {
   if (area.postcodeFormat === 'none') return { valid: true };
   if (!postcode) {
@@ -146,12 +153,11 @@ export async function syncOsmApartments(
   ]);
 
   for (const area of areas) {
-    const beforeArea = result.length;
     const buildingFilter = area.buildings === 'apartments'
       ? '["building"="apartments"]'
       : `["building"~"^(${area.buildings})$"]`;
     const postcodeFilter = (area.postcodeFormat === 'none' || area.allowMissingPostcode) ? '' : '["addr:postcode"]';
-    const query = `[out:json][timeout:25];way${buildingFilter}["addr:housenumber"]["addr:street"]${postcodeFilter}(${area.bbox});out center 80;`;
+    const query = `[out:json][timeout:25];way${buildingFilter}["addr:housenumber"]["addr:street"]${postcodeFilter}(${area.bbox});out center 200;`;
     let body: { elements?: OsmElement[] } | undefined;
     let lastError: unknown;
     for (const endpoint of ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
@@ -177,12 +183,19 @@ export async function syncOsmApartments(
     }
     if (!body) throw new OsmQueryUnavailableError(area.city, lastError);
     if (!Array.isArray(body?.elements)) throw new Error(`Invalid OpenStreetMap response for ${area.city}`);
+    if (body.elements.length >= 200) {
+      console.warn(`OpenStreetMap query for ${area.city}, ${area.state} returned the maximum of 200 elements; results may be truncated`);
+    }
+    // Count valid candidates before dedupe so "all duplicates" is not
+    // mistaken for "no valid data" (P2-38).
+    let validCandidates = 0;
 
     for (const element of body.elements) {
       const tags = element.tags;
       const lat = element.lat ?? element.center?.lat;
       const lng = element.lon ?? element.center?.lon;
-      const rawCity = tags?.['addr:city']?.trim() || '';
+      const rawCityInput = tags?.['addr:city'];
+      const rawCity = rawCityInput ? sanitizeExternalString(rawCityInput) : '';
       const rawPostcode = tags?.['addr:postcode']?.trim() || '';
       const postcodeCheck = validSyncPostcode(rawPostcode, area);
       if (!area.buildings.split('|').includes(tags?.building || '') ||
@@ -198,9 +211,12 @@ export async function syncOsmApartments(
           element.type !== 'way' || !element.center ||
           !Number.isSafeInteger(element.id)) continue;
 
+      validCandidates++;
       const id = `${element.type}/${element.id}`;
       const hn = tags['addr:housenumber'].trim();
-      const st = tags['addr:street'].trim();
+      const st = sanitizeExternalString(tags['addr:street'] || '');
+      if (!st) continue;
+
       const street = area.countryCode === 'TW'
         ? `${st}${hn}號`
         : STREET_BEFORE_HN_COUNTRIES.has(area.countryCode)
@@ -227,7 +243,7 @@ export async function syncOsmApartments(
       else if (area.state !== 'DE' && area.state !== 'OR') entry.countryCode = 'US';
       result.push(entry);
     }
-    if (result.length === beforeArea) throw new Error(`OpenStreetMap returned no valid residential building addresses for ${area.city}`);
+    if (validCandidates === 0) throw new Error(`OpenStreetMap returned no valid residential building addresses for ${area.city}`);
   }
   return result.sort((a, b) => a.id.localeCompare(b.id));
 }
@@ -281,7 +297,7 @@ export function assertOsmSnapshotContinuity(
     const retained = ids.filter(id => scopedNextIds.has(id)).length;
     const maxMissing = Math.floor(ids.length * 0.1);
     if (ids.length - retained > maxMissing) {
-      throw new Error(`Incomplete OpenStreetMap snapshot for ${scope}: retained ${retained}/${ids.length} existing buildings`);
+      throw new Error(`Incomplete OpenStreetMap snapshot for ${scope}: retained ${retained}/${ids.length} (${((retained / ids.length) * 100).toFixed(1)}%) existing buildings`);
     }
   }
 }

@@ -483,6 +483,18 @@ All generated personal data, identification numbers, and cards are 100% syntheti
 `.trim();
 }
 
+function csvCell(value: unknown, forceText = false): string {
+  let text = value == null ? '' : String(value);
+  if (forceText) {
+    return `="${text.replace(/"/g, '""')}"`;
+  }
+  const trimmed = text.replace(/^\s+/, '');
+  if (/^[=+\-@\t\r]/.test(trimmed)) {
+    text = `'` + text;
+  }
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
 export function buildCSVContent(identities: GeneratedIdentity[]): string {
   const headers = [
     'Country',
@@ -526,7 +538,7 @@ export function buildCSVContent(identities: GeneratedIdentity[]): string {
     id.basic.fullName,
     id.basic.localFullName || '',
     id.basic.gender,
-    id.basic.age.toString(),
+    id.basic.age,
     id.basic.birthDate,
     id.contact.phoneFormatted,
     id.contact.email,
@@ -537,24 +549,26 @@ export function buildCSVContent(identities: GeneratedIdentity[]): string {
     id.address.postcode,
     id.address.taxRate || '',
     id.address.timezone || '',
-    id.address.lat.toString(),
-    id.address.lng.toString(),
+    id.address.lat,
+    id.address.lng,
     id.document.typeName,
     id.document.docNumber,
     id.occupation.company,
     id.occupation.title,
     id.occupation.university,
     id.finance.cardType,
-    `="${id.finance.cardNumber}"`, // escape for Excel
+    id.finance.cardNumber,
     `${id.finance.expMonth}/${id.finance.expYear}`,
     id.finance.cvv,
     getAddressSourceUrl(id.address) || '',
     `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(id.address.street + ', ' + id.address.city + ', ' + (id.address.stateFull || id.address.state) + ' ' + id.address.postcode)}`
   ]);
 
+  const forceTextIndices = new Set([8, 14, 20, 25, 27]) // phone, postcode, document number, card number, CVV;
+
   return '\uFEFF' + [
-    headers.map(h => `"${h.replace(/"/g, '""')}"`).join(','),
-    ...rows.map(r => r.map(c => `"${c.replace(/"/g, '""')}"`).join(','))
+    headers.map(h => csvCell(h)).join(','),
+    ...rows.map(r => r.map((c, i) => csvCell(c, forceTextIndices.has(i))).join(','))
   ].join('\r\n');
 }
 
@@ -579,5 +593,5 @@ function downloadBlob(blob: Blob, filename: string) {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

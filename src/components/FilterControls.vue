@@ -231,7 +231,7 @@
       <div class="w-full lg:w-auto flex items-center justify-end">
         <button
           type="button"
-          @click="hasAnyMode && $emit('generate')"
+          @click="hasAnyMode && $emit('generate', filters)"
           :disabled="isGenerating || !hasAnyMode"
           class="w-full lg:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 sm:py-2.5 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-primary-600 via-teal-500 to-emerald-500 hover:from-primary-700 hover:to-emerald-600 shadow-md shadow-primary-500/20 active:scale-95 transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
         >
@@ -242,6 +242,19 @@
     </div>
   </div>
 </template>
+
+<script lang="ts">
+import { getAddressCoverageStats } from '../data/addresses';
+
+let coverageStatsCache: ReturnType<typeof getAddressCoverageStats> | undefined;
+
+function getCachedAddressCoverageStats(): ReturnType<typeof getAddressCoverageStats> {
+  if (!coverageStatsCache) {
+    coverageStatsCache = getAddressCoverageStats();
+  }
+  return coverageStatsCache;
+}
+</script>
 
 <script setup lang="ts">
 import { ref, computed } from 'vue';
@@ -259,7 +272,6 @@ import {
 } from 'lucide-vue-next';
 import type { FilterOptions, AddressMode } from '../types/identity';
 import { COUNTRIES } from '../data/countries';
-import { getAddressCoverageStats } from '../data/addresses';
 import { useI18n } from '../i18n';
 
 const props = defineProps<{
@@ -270,7 +282,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'update:filters', filters: FilterOptions): void;
-  (e: 'generate'): void;
+  (e: 'generate', filters: FilterOptions): void;
 }>();
 
 const { locale, t } = useI18n();
@@ -286,7 +298,7 @@ const availability = computed<Record<AddressMode, boolean>>(() => props.modeAvai
 });
 const hasAnyMode = computed(() => Object.values(availability.value).some(Boolean));
 
-const poolStats = getAddressCoverageStats();
+const poolStats = getCachedAddressCoverageStats();
 
 const sourcedCountriesSummary = computed(() => {
   const counts = poolStats.sourcedCountryCounts;
@@ -412,22 +424,26 @@ const modeComparisonItems = computed(() => [
 
 function updateMode(mode: AddressMode) {
   if (!availability.value[mode]) return;
-  emit('update:filters', { ...props.filters, addressMode: mode });
-  emit('generate');
+  const next = { ...props.filters, addressMode: mode };
+  emit('update:filters', next);
+  emit('generate', next);
 }
 
 function updateGender(gender: FilterOptions['gender']) {
-  emit('update:filters', { ...props.filters, gender });
-  emit('generate');
+  const next = { ...props.filters, gender };
+  emit('update:filters', next);
+  emit('generate', next);
 }
 
 function updateAge(ageRange: FilterOptions['ageRange']) {
-  emit('update:filters', { ...props.filters, ageRange });
-  emit('generate');
+  const next = { ...props.filters, ageRange };
+  emit('update:filters', next);
+  emit('generate', next);
 }
 
 function toggleTaxFreeOnly() {
-  emit('update:filters', { ...props.filters, isTaxFreeOnly: !props.filters.isTaxFreeOnly });
-  emit('generate');
+  const next = { ...props.filters, isTaxFreeOnly: !props.filters.isTaxFreeOnly };
+  emit('update:filters', next);
+  emit('generate', next);
 }
 </script>

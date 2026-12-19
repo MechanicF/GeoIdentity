@@ -329,7 +329,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { Globe, X } from 'lucide-vue-next';
 import CountryFlag from '../CountryFlag.vue';
 import { useI18n } from '../../i18n';
@@ -395,6 +395,7 @@ const totalDerivable = computed(() => metadata.stats.totalSchemeACapacity);
 
 // Hover & Tooltip logic with boundary protection
 const mapContainerRef = ref<HTMLElement | null>(null);
+const containerRect = ref<DOMRect | null>(null);
 const hoveredCode = ref<string | null>(null);
 
 const activeTooltipPin = computed(() => {
@@ -403,16 +404,15 @@ const activeTooltipPin = computed(() => {
 });
 
 const tooltipPos = computed(() => {
-  if (!activeTooltipPin.value || !mapContainerRef.value) return { x: 0, y: 0 };
-  const rect = mapContainerRef.value.getBoundingClientRect();
+  if (!activeTooltipPin.value || !containerRect.value) return { x: 0, y: 0 };
+  const rect = containerRect.value;
   const scaleX = rect.width / 1000;
   const scaleY = rect.height / 500;
 
-  // Safe clamping to keep tooltip inside map viewport
   const rawX = activeTooltipPin.value.x * scaleX;
   const rawY = activeTooltipPin.value.y * scaleY;
-  const clampedX = Math.max(140, Math.min(rect.width - 140, rawX));
-  const clampedY = Math.max(30, rawY - 22);
+  const clampedX = Math.max(128, Math.min(rect.width - 128, rawX));
+  const clampedY = Math.max(32, Math.min(rect.height - 32, rawY - 22));
 
   return { x: clampedX, y: clampedY };
 });
@@ -424,4 +424,19 @@ function handlePinHover(pin: CountryPin) {
 function handlePinLeave() {
   hoveredCode.value = null;
 }
+
+function updateContainerRect() {
+  if (!mapContainerRef.value) return;
+  containerRect.value = mapContainerRef.value.getBoundingClientRect();
+  hoveredCode.value = null;
+}
+
+onMounted(() => {
+  updateContainerRect();
+  window.addEventListener('resize', updateContainerRect);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('resize', updateContainerRect);
+});
 </script>

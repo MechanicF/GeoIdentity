@@ -173,11 +173,15 @@
 
     <!-- Optional Google API Key input drawer -->
     <div v-if="provider === 'google' && showKeyConfig" class="px-4 py-2.5 bg-slate-100 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 flex flex-wrap items-center gap-2">
+      <p class="w-full text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+        {{ t('card.googleKeyHint') }}
+      </p>
       <div class="flex-1 min-w-[200px] flex items-center gap-2">
         <Key class="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
         <input
           v-model="inputKey"
-          type="text"
+          type="password"
+          autocomplete="off"
           :placeholder="t('card.googleKeyPlaceholder')"
           class="w-full text-base sm:text-xs px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/90 text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 font-mono transition-all"
         />
@@ -350,7 +354,7 @@
           :src="embedUrl"
           class="w-full h-full border-0"
           loading="lazy"
-          referrerpolicy="no-referrer"
+          :referrerpolicy="provider === 'google' && googleApiKey ? 'strict-origin-when-cross-origin' : 'no-referrer'"
           sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
           allow="geolocation 'none'; camera 'none'; microphone 'none'"
           title="Google Maps Address Location"
@@ -626,6 +630,7 @@ import {
 } from 'lucide-vue-next';
 import type { RealAddress } from '../types/identity';
 import { useI18n } from '../i18n';
+import { safeGetItem, safeRemoveItem, safeSetItem } from '../services/safeStorage';
 
 type MapProvider = 'osm' | 'google' | 'bing';
 
@@ -638,7 +643,7 @@ const { locale, t } = useI18n();
 // Initialize provider from localStorage.
 // SAFETY FIRST: Never auto-open Google Maps on initial load / reload.
 // If user previously selected Google, safely default to 'osm'.
-const savedProvider = localStorage.getItem('geo_map_provider') as MapProvider;
+const savedProvider = safeGetItem('geo_map_provider') as MapProvider | null;
 const provider = ref<MapProvider>(
   savedProvider === 'osm' || savedProvider === 'bing'
     ? savedProvider
@@ -667,7 +672,7 @@ watch(
 function setProvider(p: MapProvider) {
   provider.value = p;
   // Save provider choice to localStorage, but only persist safe options or explicit Google
-  localStorage.setItem('geo_map_provider', p);
+  safeSetItem('geo_map_provider', p);
   // When switching providers, reset Google confirmation so returning requires conscious confirmation
   if (p !== 'google') {
     isGoogleConfirmed.value = false;
@@ -764,7 +769,7 @@ onUnmounted(() => {
 });
 
 // Google Maps API Key handling
-const googleApiKey = ref(localStorage.getItem('geo_google_maps_api_key') || '');
+const googleApiKey = ref(safeGetItem('geo_google_maps_api_key') || '');
 const inputKey = ref(googleApiKey.value);
 const showKeyConfig = ref(false);
 
@@ -772,9 +777,9 @@ function saveKey() {
   const trimmed = inputKey.value.trim();
   googleApiKey.value = trimmed;
   if (trimmed) {
-    localStorage.setItem('geo_google_maps_api_key', trimmed);
+    safeSetItem('geo_google_maps_api_key', trimmed);
   } else {
-    localStorage.removeItem('geo_google_maps_api_key');
+    safeRemoveItem('geo_google_maps_api_key');
   }
   showKeyConfig.value = false;
 }
@@ -782,7 +787,7 @@ function saveKey() {
 function clearKey() {
   inputKey.value = '';
   googleApiKey.value = '';
-  localStorage.removeItem('geo_google_maps_api_key');
+  safeRemoveItem('geo_google_maps_api_key');
   showKeyConfig.value = false;
 }
 

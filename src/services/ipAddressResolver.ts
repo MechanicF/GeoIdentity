@@ -19,7 +19,10 @@ function normalizeCityToken(value: string): string {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-    .trim();
+    .trim()
+    // "Luxembourg City" and "Luxembourg" are the same city; stripping the
+    // suffix keeps that alias without reviving substring matches (P2-8).
+    .replace(/\s+city$/, '');
 }
 
 function cityMatches(itemCity: string, targetCity: string): boolean {
@@ -27,7 +30,15 @@ function cityMatches(itemCity: string, targetCity: string): boolean {
   const c1 = normalizeCityToken(itemCity);
   const c2 = normalizeCityToken(targetCity);
   if (c1 === c2) return true;
-  if (c1.includes(c2) || c2.includes(c1)) return true;
+  // Whole-phrase boundary inclusion only when both names are multi-word,
+  // so "York" cannot match "New York" (P2-8); aliases below still apply.
+  const c1Words = c1.split(/\s+/).filter(Boolean);
+  const c2Words = c2.split(/\s+/).filter(Boolean);
+  if (c1Words.length > 1 && c2Words.length > 1) {
+    const phraseIn = (haystack: string, needle: string) =>
+      new RegExp(`(?:^|\\s)${needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s|$)`).test(haystack);
+    if (phraseIn(c1, c2) || phraseIn(c2, c1)) return true;
+  }
 
   // Hong Kong districts / aliases (Wan Chai, Tsim Sha Tsui, Central, Sha Tin, Kowloon)
   if (['hong kong', 'hk', 'central', 'wan chai', 'tsim sha tsui', 'sha tin', 'kowloon', 'mong kok'].some(k => c2.includes(k)) &&
@@ -85,7 +96,18 @@ function cityMatches(itemCity: string, targetCity: string): boolean {
   return false;
 }
 
-export function resolveAddressFromIp(consensus: IpConsensusResult): RealAddress {
+export interface ResolvedIpAddress {
+  address: RealAddress;
+  consensus: IpConsensusResult;
+}
+
+/**
+ * Non-mutating core (P2-9): works on a copy of the consensus and returns
+ * the updated copy alongside the address. On throw the caller's object
+ * is untouched, so no stale strategy text can remain.
+ */
+export function resolveAddressFromIpWithConsensus(input: IpConsensusResult): ResolvedIpAddress {
+  const consensus: IpConsensusResult = { ...input };
   const rawCountryCode = (consensus.winnerCountryCode || '').trim().toUpperCase();
   const supportedCountry = COUNTRIES.find(c => c.code === rawCountryCode);
   if (!supportedCountry) {
@@ -110,18 +132,21 @@ export function resolveAddressFromIp(consensus: IpConsensusResult): RealAddress 
       consensus.strategySummaryZh = `IP 同城住宅样本：匹配 ${match.city} 的内置地址；投递、住宅属性与 AVS 未核验`;
       consensus.strategySummaryEn = `Same-city residential sample in ${match.city}; delivery, occupancy and AVS unverified`;
       return {
-        ...match,
-        addressMode: 'residential',
-        buildingType: 'residential',
-        derivationMeta: {
-          ...match.derivationMeta,
-          mode: 'residential',
-          modeLabelZh: 'IP 同城住宅样本',
-          modeLabelEn: 'IP Same-City Residential Sample',
-          ruleSummary: `根据 IP 归属地 ${targetCity} 匹配内置地址样本；投递与 AVS 未核验`,
+        address: {
+          ...match,
+          addressMode: 'residential',
           buildingType: 'residential',
-          avsTier: 'Residential Sample (AVS unverified)'
-        }
+          derivationMeta: {
+            ...match.derivationMeta,
+            mode: 'residential',
+            modeLabelZh: 'IP 同城住宅样本',
+            modeLabelEn: 'IP Same-City Residential Sample',
+            ruleSummary: `根据 IP 归属地 ${targetCity} 匹配内置地址样本；投递与 AVS 未核验`,
+            buildingType: 'residential',
+            avsTier: 'Residential Sample (AVS unverified)'
+          }
+        },
+        consensus
       };
     }
   }
@@ -138,18 +163,21 @@ export function resolveAddressFromIp(consensus: IpConsensusResult): RealAddress 
       consensus.strategySummaryZh = `同城街道插值：沿 ${rule.city} ${rule.streetName} 插值门牌，未逐条核验建筑或投递`;
       consensus.strategySummaryEn = `Same-city interpolation along ${rule.streetName}, ${rule.city}; building and delivery unverified`;
       return {
-        ...derived,
-        addressMode: 'derivation',
-        buildingType: 'residential',
-        derivationMeta: {
-          ...derived.derivationMeta,
-          mode: 'derivation',
-          modeLabelZh: '方案A·IP 同城街道插值',
-          modeLabelEn: 'Scheme A · Same-City IP Interpolation',
-          ruleSummary: `基于 IP 归属地 ${targetCity} 沿 ${rule.streetName} 插值；门牌未逐条核验`,
+        address: {
+          ...derived,
+          addressMode: 'derivation',
           buildingType: 'residential',
-          avsTier: 'Interpolated Number (unverified)'
-        }
+          derivationMeta: {
+            ...derived.derivationMeta,
+            mode: 'derivation',
+            modeLabelZh: '方案A·IP 同城街道插值',
+            modeLabelEn: 'Scheme A · Same-City IP Interpolation',
+            ruleSummary: `基于 IP 归属地 ${targetCity} 沿 ${rule.streetName} 插值；门牌未逐条核验`,
+            buildingType: 'residential',
+            avsTier: 'Interpolated Number (unverified)'
+          }
+        },
+        consensus
       };
     }
   }
@@ -167,18 +195,21 @@ export function resolveAddressFromIp(consensus: IpConsensusResult): RealAddress 
       consensus.strategySummaryZh = `同州住宅样本：${targetCity || '该区域'} 暂无同城样本，已匹配 ${targetRegion} 的内置地址；投递与 AVS 未核验`;
       consensus.strategySummaryEn = `Residential sample in ${targetRegion}; delivery and AVS unverified`;
       return {
-        ...match,
-        addressMode: 'residential',
-        buildingType: 'residential',
-        derivationMeta: {
-          ...match.derivationMeta,
-          mode: 'residential',
-          modeLabelZh: '同州住宅样本',
-          modeLabelEn: 'State Residential Sample',
-          ruleSummary: `匹配 ${targetRegion} 的内置地址样本；投递与 AVS 未核验`,
+        address: {
+          ...match,
+          addressMode: 'residential',
           buildingType: 'residential',
-          avsTier: 'Residential Sample (AVS unverified)'
-        }
+          derivationMeta: {
+            ...match.derivationMeta,
+            mode: 'residential',
+            modeLabelZh: '同州住宅样本',
+            modeLabelEn: 'State Residential Sample',
+            ruleSummary: `匹配 ${targetRegion} 的内置地址样本；投递与 AVS 未核验`,
+            buildingType: 'residential',
+            avsTier: 'Residential Sample (AVS unverified)'
+          }
+        },
+        consensus
       };
     }
   }
@@ -197,18 +228,21 @@ export function resolveAddressFromIp(consensus: IpConsensusResult): RealAddress 
       consensus.strategySummaryZh = `同州街道插值：${targetCity || '该区域'} 暂无同城样本，沿 ${targetRegion} ${rule.streetName} 插值门牌，未逐条核验`;
       consensus.strategySummaryEn = `State street interpolation along ${rule.streetName}, ${targetRegion}; street number unverified`;
       return {
-        ...derived,
-        addressMode: 'derivation',
-        buildingType: 'residential',
-        derivationMeta: {
-          ...derived.derivationMeta,
-          mode: 'derivation',
-          modeLabelZh: '同州街道插值',
-          modeLabelEn: 'State Street Interpolation',
-          ruleSummary: `沿 ${targetRegion} 的 ${rule.streetName} 插值；门牌未逐条核验`,
+        address: {
+          ...derived,
+          addressMode: 'derivation',
           buildingType: 'residential',
-          avsTier: 'Interpolated Number (unverified)'
-        }
+          derivationMeta: {
+            ...derived.derivationMeta,
+            mode: 'derivation',
+            modeLabelZh: '同州街道插值',
+            modeLabelEn: 'State Street Interpolation',
+            ruleSummary: `沿 ${targetRegion} 的 ${rule.streetName} 插值；门牌未逐条核验`,
+            buildingType: 'residential',
+            avsTier: 'Interpolated Number (unverified)'
+          }
+        },
+        consensus
       };
     }
   }
@@ -222,9 +256,12 @@ export function resolveAddressFromIp(consensus: IpConsensusResult): RealAddress 
     consensus.strategySummaryZh = `全国住宅样本：已匹配 ${fallbackRes.city} 的内置地址；可能并非 IP 同城，投递与 AVS 未核验`;
     consensus.strategySummaryEn = `Bundled residential sample in ${fallbackRes.city}; may differ from IP city, delivery and AVS unverified`;
     return {
-      ...fallbackRes,
-      addressMode: 'residential',
-      buildingType: 'residential'
+      address: {
+        ...fallbackRes,
+        addressMode: 'residential',
+        buildingType: 'residential'
+      },
+      consensus
     };
   }
 
@@ -261,25 +298,41 @@ export function resolveAddressFromIp(consensus: IpConsensusResult): RealAddress 
         ? `Same-region ${sourceTagEn} building in ${match.city}; unit, delivery and AVS unverified`
         : `Same-country ${sourceTagEn} building in ${match.city}, ${match.country}; may differ from IP city, delivery unverified`;
     return {
-      ...match,
-      addressMode: 'landmark',
-      buildingType: 'residential',
-      derivationMeta: {
-        mode: 'landmark',
-        modeLabelZh: matchFromSourced ? `方案C·${sourceTagZh} 住宅建筑门牌` : '方案C·建筑样本',
-        modeLabelEn: matchFromSourced ? `Scheme C (${sourceTagEn} Residential Building)` : 'Scheme C (Building Sample)',
-        ruleSummary: matchFromSourced
-          ? getAddressSourceRuleSummary(match, 'zh')
-          : '已有建筑地址样本，未验证住户或 AVS',
-        ruleSummaryEn: matchFromSourced
-          ? getAddressSourceRuleSummary(match, 'en')
-          : undefined,
-        interpolated: false,
+      address: {
+        ...match,
+        addressMode: 'landmark',
         buildingType: 'residential',
-        avsTier: matchFromSourced ? 'Residential Building (AVS unverified)' : 'Residential Condominium / Apartment'
-      }
+        derivationMeta: {
+          mode: 'landmark',
+          modeLabelZh: matchFromSourced ? `方案C·${sourceTagZh} 住宅建筑门牌` : '方案C·建筑样本',
+          modeLabelEn: matchFromSourced ? `Scheme C (${sourceTagEn} Residential Building)` : 'Scheme C (Building Sample)',
+          ruleSummary: matchFromSourced
+            ? getAddressSourceRuleSummary(match, 'zh')
+            : '已有建筑地址样本，未验证住户或 AVS',
+          ruleSummaryEn: matchFromSourced
+            ? getAddressSourceRuleSummary(match, 'en')
+            : undefined,
+          interpolated: false,
+          buildingType: 'residential',
+          avsTier: matchFromSourced ? 'Residential Building (AVS unverified)' : 'Residential Condominium / Apartment'
+        }
+      },
+      consensus
     };
   }
 
   throw new Error(`No address sample for country ${countryCode}`);
+}
+
+/**
+ * Backwards-compatible wrapper: existing callers/tests read the strategy
+ * fields off the consensus object they passed in, so apply the updated
+ * copy back explicitly here instead of mutating implicitly (P2-9).
+ */
+export function resolveAddressFromIp(consensus: IpConsensusResult): RealAddress {
+  const { address, consensus: updated } = resolveAddressFromIpWithConsensus(consensus);
+  consensus.matchedStrategy = updated.matchedStrategy;
+  consensus.strategySummaryZh = updated.strategySummaryZh;
+  consensus.strategySummaryEn = updated.strategySummaryEn;
+  return address;
 }
